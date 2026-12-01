@@ -435,7 +435,7 @@ Auth-only contract (the gateway owns public routing and error translation):
   `{items: [...], next_cursor: <uuid|null>}`; limit is 1–50, ordered by UUID.
 - `POST /api/vllm/tokens/` accepts exactly `{name, duration_days,
 daily_request_quota}`. Name is trimmed, 1–80 characters without controls;
-  duration is a strict integer 1–365 days; quota is null (unlimited) or a strict
+  duration is explicit null (no expiry) or a strict integer 1–365 days; quota is null (unlimited) or a strict
   integer 1–2147483647. Booleans, floats, numeric strings and unknown keys fail.
   Bodies are bounded to 4096 bytes; bearer headers to 512 characters.
   Returns `201 {token, item}`; plaintext is never retrievable again.
@@ -445,7 +445,11 @@ daily_request_quota}`. Name is trimmed, 1–80 characters without controls;
   credential lock. Issuance requires canonical effective vLLM access; list/revoke
   remain available to active owners after grant loss.
 - `POST /api/vllm/token/validate/` accepts only PAT Bearer and `{}`, returning
-  exactly `{owner_id, token_id, expires_at}` (positive owner ID, UUID, UTC RFC3339).
+  exactly `{owner_id, token_id, expires_at}` (positive owner ID, UUID, UTC RFC3339 or null expiry).
+  Null expiry skips only the TTL check: revocation, owner activity, epoch and grants still apply.
+  Migration `0002` makes expiry nullable without changing existing finite expiries.
+  Upgrade the gateway before Auth, and issue perpetual tokens only after all consumers
+  support null metadata; old code cannot safely handle even revoked perpetual history.
 - `POST /api/vllm/token/admit/` accepts only PAT Bearer and
   `{operation: "chat"|"embeddings"|"tokenize"}`. It returns the same identity plus
   `usage: {date, requests, remaining, resets_at}`. Metadata includes `id`, `name`,

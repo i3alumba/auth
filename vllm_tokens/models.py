@@ -12,7 +12,7 @@ class Token(models.Model):
     digest = models.CharField(max_length=64, unique=True)
     name = models.CharField(max_length=80)
     created_at = models.DateTimeField()
-    expires_at = models.DateTimeField()
+    expires_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True)
     issued_credential_epoch = models.PositiveBigIntegerField()
     daily_request_quota = models.PositiveIntegerField(null=True)
