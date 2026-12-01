@@ -29,11 +29,11 @@ class TokenTests(TestCase):
     def manage(self):
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + self.jwt)
 
-    def issue(self, quota=2):
+    def issue(self, quota=2, days=1):
         self.manage()
         response = self.client.post(
             "/api/vllm/tokens/",
-            {"name": "synthetic", "duration_days": 1, "daily_request_quota": quota},
+            {"name": "synthetic", "duration_days": days, "daily_request_quota": quota},
             format="json",
         )
         self.assertEqual(response.status_code, 201, response.data)
@@ -51,6 +51,51 @@ class TokenTests(TestCase):
         return self.client.post(
             "/api/vllm/token/admit/", {"operation": operation}, format="json"
         )
+
+    def test_perpetual_unlimited_survives_time_but_remains_revocable(self):
+        token, secret = self.issue(quota=None, days=None)
+        self.assertIsNone(token.expires_at)
+        future = timezone.now() + timedelta(days=36500)
+        with patch("vllm_tokens.views.database_time", return_value=future):
+            for operation in ("chat", "embeddings", "tokenize"):
+                result = self.call(operation)
+                self.assertEqual(result.status_code, 200)
+                self.assertIsNone(result.data["expires_at"])
+                self.assertIsNone(result.data["usage"]["remaining"])
+        self.manage()
+        item = self.client.get("/api/vllm/tokens/").data["items"][0]
+        self.assertIsNone(item["expires_at"])
+        self.assertEqual(
+            self.client.delete(f"/api/vllm/tokens/{token.pk}/").status_code, 204
+        )
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + secret)
+        self.assertEqual(self.call().status_code, 401)
+
+    def test_perpetual_still_enforces_quota_epoch_grant_and_activity(self):
+        token, _ = self.issue(quota=1, days=None)
+        self.assertEqual(self.call().status_code, 200)
+        self.assertEqual(self.call().status_code, 429)
+        token, _ = self.issue(days=None)
+        Token.objects.filter(pk=token.pk).update(issued_credential_epoch=9)
+        self.assertEqual(self.call().status_code, 401)
+        self.issue(days=None)
+        self.control.service_preferences = {"vllm": False}
+        self.control.save()
+        self.assertEqual(self.call().status_code, 403)
+        self.control.service_preferences = {"vllm": True}
+        self.control.save()
+        self.owner.is_active = False
+        self.owner.save()
+        self.assertEqual(self.call().status_code, 401)
+
+    def test_duration_must_be_explicit_even_when_nullable(self):
+        self.manage()
+        response = self.client.post(
+            "/api/vllm/tokens/",
+            {"name": "synthetic", "daily_request_quota": None},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_quota_shared_operations_and_validate_unmetered(self):
         token, secret = self.issue()

@@ -159,7 +159,7 @@ class Management(SafeView):
         name = name.strip()
         if not 1 <= len(name) <= 80:
             raise ValidationError("Invalid name")
-        if type(days) is not int or not 1 <= days <= 365:
+        if days is not None and (type(days) is not int or not 1 <= days <= 365):
             raise ValidationError("Invalid duration_days")
         if quota is not None and (
             type(quota) is not int or not 1 <= quota <= 2147483647
@@ -176,7 +176,7 @@ class Management(SafeView):
                 digest=hashlib.sha256(secret.encode()).hexdigest(),
                 name=name,
                 created_at=now,
-                expires_at=now + timedelta(days=days),
+                expires_at=now + timedelta(days=days) if days is not None else None,
                 issued_credential_epoch=current_epoch(owner.pk),
                 daily_request_quota=quota,
                 usage_date=utc(now).date(),
@@ -226,7 +226,11 @@ class PAT(SafeView):
             credential_lock()
             token = Token.objects.select_for_update().filter(digest=digest).first()
             now = database_time()
-            if token is None or token.revoked_at is not None or token.expires_at <= now:
+            if (
+                token is None
+                or token.revoked_at is not None
+                or (token.expires_at is not None and token.expires_at <= now)
+            ):
                 return Response({"detail": "Invalid credentials"}, status=401)
             try:
                 owner = fresh_active_user(token.owner_id)
@@ -238,7 +242,11 @@ class PAT(SafeView):
             result = {
                 "owner_id": owner.pk,
                 "token_id": str(token.pk),
-                "expires_at": token.expires_at.isoformat().replace("+00:00", "Z"),
+                "expires_at": (
+                    token.expires_at.isoformat().replace("+00:00", "Z")
+                    if token.expires_at is not None
+                    else None
+                ),
             }
             if self.admit:
                 state = usage(token, now)
