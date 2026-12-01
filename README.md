@@ -420,3 +420,59 @@ remain separate release gates.
 consumer may an operator enable explicit Users grants. Staff alone never grants
 vllm access; the canonical active global administrator override applies after
 readiness. No native account provisioning or migration is required.
+
+## Opaque vLLM API tokens
+
+`vllm_tokens` is an additive Auth app in the existing database. It stores UUID
+metadata and a unique SHA-256 digest only. The one-time creation response contains
+`vllm_` followed by 43 base64url characters (32 random bytes); there is no UUID in
+the secret. Never log authorization headers, creation bodies/responses, plaintext,
+digests or raw database exceptions. All token responses use `Cache-Control: no-store`.
+
+Auth-only contract (the gateway owns public routing and error translation):
+
+- `GET /api/vllm/tokens/?limit=50&cursor=<uuid>` returns owner-only
+  `{items: [...], next_cursor: <uuid|null>}`; limit is 1–50, ordered by UUID.
+- `POST /api/vllm/tokens/` accepts exactly `{name, duration_days,
+daily_request_quota}`. Name is trimmed, 1–80 characters without controls;
+  duration is a strict integer 1–365 days; quota is null (unlimited) or a strict
+  integer 1–2147483647. Booleans, floats, numeric strings and unknown keys fail.
+  Bodies are bounded to 4096 bytes; bearer headers to 512 characters.
+  Returns `201 {token, item}`; plaintext is never retrievable again.
+- `DELETE /api/vllm/tokens/<uuid>/` revokes an owned token, returning 204;
+  unknown/foreign IDs return 404. There is no update/extension endpoint.
+- Management accepts only epoch-checked access JWTs, rechecked under the existing
+  credential lock. Issuance requires canonical effective vLLM access; list/revoke
+  remain available to active owners after grant loss.
+- `POST /api/vllm/token/validate/` accepts only PAT Bearer and `{}`, returning
+  exactly `{owner_id, token_id, expires_at}` (positive owner ID, UUID, UTC RFC3339).
+- `POST /api/vllm/token/admit/` accepts only PAT Bearer and
+  `{operation: "chat"|"embeddings"|"tokenize"}`. It returns the same identity plus
+  `usage: {date, requests, remaining, resets_at}`. Metadata includes `id`, `name`,
+  `created_at`, `expires_at`, `revoked_at`, `daily_request_quota`, and `usage`;
+  never digest/plaintext. Unlimited remaining is null.
+
+Both PAT routes check live owner activity, epoch, expiration, revocation and
+canonical grant/readiness (`USER_ADMIN_VLLM_GRANTS_READY`, unchanged default).
+Invalid credentials return 401, missing grants 403, sanitized database/lock
+failures 503. Admission locks the existing credential singleton then token row,
+samples database statement time after locking, rolls over the UTC day and commits
+one durable increment before success. All operations share one per-token counter.
+Exhaustion returns 429 with `code: daily_quota_exceeded` and `Retry-After` seconds
+until UTC midnight. There are no refunds or admission retries; an ambiguous
+transport failure may consume quota. This is not an owner-wide spending cap.
+PATs cannot mint/exchange credentials or authorize management, user/admin,
+JWT/OAuth/session endpoints. No global authentication backend or shared gateway
+secret is introduced; direct admission can only consume the caller's own quota.
+Browser JWT inference remains unmetered by this policy.
+
+Deployment order (separately approved operator work): back up Auth, apply additive
+`vllm_tokens/0001_initial` before serving the new handlers, deploy Auth before
+PAT-aware gateway/UI consumers, and only then consider readiness activation.
+No runtime settings, production migration or activation is performed by this change.
+
+Validation: `DJANGO_SETTINGS_MODULE=auth.test_settings .venv/bin/python manage.py
+ test` and `makemigrations --check --dry-run`. SQLite functional tests do not prove
+locking. `vllm_tokens.test_postgres` uses separate connections for last-slot,
+revoke/admission and issuance/epoch races; run with `auth.test_postgres_settings`
+only in the isolated synthetic PostgreSQL fixture described above, never production.

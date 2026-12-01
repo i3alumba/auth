@@ -24,7 +24,13 @@ from user_admin.passwords import own_password_change
 
 from api.urls import urlpatterns as api_urlpatterns
 
+from vllm_tokens import views as vllm_views
+
 urlpatterns = [
+    path("api/vllm/tokens/", vllm_views.Management.as_view()),
+    path("api/vllm/tokens/<uuid:token_id>/", vllm_views.Revoke.as_view()),
+    path("api/vllm/token/validate/", vllm_views.PAT.as_view()),
+    path("api/vllm/token/admit/", vllm_views.Admit.as_view()),
     re_path(r"^api/v1/login(?P<suffix>.*)$", console_login),
     path("api/", include("sso.urls")),
     path("api/", include(api_urlpatterns)),
