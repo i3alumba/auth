@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "oauth2_provider",
     "sso",
     "user_admin",
+    "vllm_tokens",
 ]
 
 MIDDLEWARE = [
