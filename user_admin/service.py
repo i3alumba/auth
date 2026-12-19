@@ -226,6 +226,10 @@ def _sync_groups(user, preferences):
             )
 
 
+def matrix_registration_enabled() -> bool:
+    return getattr(settings, "USER_ADMIN_MATRIX_CREATE_ON_REGISTRATION", False) is True
+
+
 def _native_intents(actor, user, control, change, before, force_block=False):
     for slug in Target.Service.values:
         desired = bool(
@@ -280,7 +284,17 @@ def _native_intents(actor, user, control, change, before, force_block=False):
             ).exists()
         ):
             held = "native_not_provisioned"
-        if not held and not native_scheduling_enabled():
+        # Only the original registration can opt in. Effective admin grants,
+        # later edits and reactivation are not explicit registration consent.
+        matrix_registration = (
+            slug == "matrix"
+            and change.action == "create"
+            and control.creation_receipt == change.pk
+            and control.service_preferences.get("matrix") is True
+            and action == Operation.Action.CREATE
+            and matrix_registration_enabled()
+        )
+        if not held and not (native_scheduling_enabled() or matrix_registration):
             held = "native_provisioning_deferred"
         if held:
             target, _ = Target.objects.get_or_create(
