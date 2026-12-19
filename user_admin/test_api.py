@@ -94,6 +94,81 @@ class AdministrationAPITests(TestCase):
         self.assertIs(capabilities["native_scheduling_enabled"], False)
         self.assertIs(capabilities["native_adapters_accepted"], False)
 
+    @override_settings(
+        USER_ADMIN_NATIVE_SCHEDULING_ENABLED=False,
+        USER_ADMIN_MATRIX_CREATE_ON_REGISTRATION=True,
+        USER_ADMIN_NATIVE_EXECUTION_ENABLED=True,
+    )
+    def test_checked_matrix_registration_provisions_and_binds_before_login(self):
+        from .engine import execute
+        from .native.synapse import SynapseAdapter
+        from .test_native_synapse import SECRET, SynapseFixture
+
+        key = uuid4()
+        data = {"services": {"matrix": True, "gitlab": True, "minio": True}}
+        response = self.create(data, key)
+        self.assertEqual(response.status_code, 202, response.content)
+        user = get_user_model().objects.get(pk=response.json()["user"]["id"])
+        self.assertFalse(response.json()["user"]["services"]["matrix"]["effective"])
+        self.assertTrue(self.create(data, key).json()["replayed"])
+        create = Operation.objects.get(status="pending")
+        self.assertEqual((create.target.service, create.action), ("matrix", "create"))
+        self.assertEqual(Operation.objects.filter(status="held").count(), 2)
+        transport = SynapseFixture()
+        adapter = SynapseAdapter(
+            client=transport,
+            token="synthetic-admin-token",
+            registration_secret=SECRET,
+            instance="primary",
+            server_name="matrix.example.test",
+            ownership=lambda command: Target.objects.filter(
+                pk=command.target_id, native_id=command.native_id, ownership="created"
+            ).exists(),
+            receipts=lambda command: "",
+        )
+        # A verified binding does not prove session/credential lifecycle support.
+        for action, expected in (("create", "succeeded"), ("bind", "partial")):
+            op = Operation.objects.get(status="pending", action=action)
+            self.assertEqual(
+                execute(op.pk, adapter, execution_scope="provision_only"), expected
+            )
+        op.refresh_from_db()
+        self.assertEqual(op.error_code, "capability_unconfirmed")
+        identity = ServiceIdentity.objects.get(user=user, service__slug="matrix")
+        self.assertEqual(identity.external_id, transport.user["name"])
+        self.assertEqual(
+            transport.user["external_ids"],
+            [{"auth_provider": "oidc-common-auth", "external_id": str(user.pk)}],
+        )
+        self.assertTrue(services_for(user)["matrix"]["enabled"])
+        self.assertEqual(
+            [
+                body["password"] != PASSWORD
+                for method, _, body in transport.calls
+                if method == "POST"
+            ],
+            [True],
+        )
+        self.assertEqual(self.change(action="deactivate/", user=user).status_code, 202)
+        self.assertFalse(
+            Operation.objects.filter(action="block").exclude(status="held").exists()
+        )
+
+    @override_settings(
+        USER_ADMIN_NATIVE_SCHEDULING_ENABLED=False,
+        USER_ADMIN_MATRIX_CREATE_ON_REGISTRATION=True,
+    )
+    def test_matrix_registration_requires_explicit_checkbox_at_creation(self):
+        for i, data in enumerate(
+            ({}, {"services": {"matrix": False}}, {"is_admin": True})
+        ):
+            response = self.create(
+                {"username": f"member-{i}", "email": f"member-{i}@example.test", **data}
+            )
+            self.assertEqual(response.status_code, 202, response.content)
+        self.assertEqual(self.change({"services": {"matrix": True}}).status_code, 202)
+        self.assertFalse(Operation.objects.exclude(status="held").exists())
+
     def test_central_only_idempotent_replay_does_not_activate_deferred_native_work(
         self,
     ):
