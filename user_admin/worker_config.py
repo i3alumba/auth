@@ -259,7 +259,10 @@ def load_config(path):
                     transport,
                 )
             )
-        return WorkerConfig(data["private_root"], tuple(instances), execution_scope)
+        config = WorkerConfig(data["private_root"], tuple(instances), execution_scope)
+        if any(i.acceptance_profile == "matrix-registration-v1" for i in instances):
+            registration_config(config)
+        return config
     except WorkerError:
         raise
     except (OSError, ValueError, TypeError, UnicodeError, RecursionError):
@@ -293,3 +296,19 @@ def load_private_snapshot(config):
     finally:
         if directory is not None:
             os.close(directory)
+
+
+def registration_config(config):
+    instances = config.instances
+    if config.execution_scope != "provision_only" or len(instances) != 1:
+        raise WorkerError("invalid_registration_config")
+    instance = instances[0]
+    if (
+        instance.service != "matrix"
+        or instance.instance != "primary"
+        or instance.origin != "https://matrix-registration.public-page.svc:8443"
+        or instance.transport != "https"
+        or not instance.ca_file
+        or instance.server_name != "i3alumba.ru"
+    ):
+        raise WorkerError("invalid_registration_config")

@@ -129,9 +129,45 @@ class AdministrationAPITests(TestCase):
         # A verified binding does not prove session/credential lifecycle support.
         for action, expected in (("create", "succeeded"), ("bind", "partial")):
             op = Operation.objects.get(status="pending", action=action)
-            self.assertEqual(
-                execute(op.pk, adapter, execution_scope="provision_only"), expected
+            from dataclasses import replace
+            from .worker_config import InstanceConfig, WorkerConfig, WorkerError
+            from .worker_profiles import PROFILES
+            from .worker_runtime import run_pass
+
+            config = WorkerConfig(
+                "/unused",
+                (
+                    InstanceConfig(
+                        "matrix",
+                        "primary",
+                        "https://matrix-registration.public-page.svc:8443",
+                        "matrix-registration-v1",
+                        (),
+                        "i3alumba.ru",
+                        "ca.pem",
+                    ),
+                ),
             )
+            profiles = dict(PROFILES)
+            profiles["matrix-registration-v1"] = replace(
+                profiles["matrix-registration-v1"], provisioning_blockers=("sealed",)
+            )
+            with override_settings(
+                SETTINGS_MODULE="auth.worker_settings",
+                USER_ADMIN_WORKER_ENABLED=True,
+                USER_ADMIN_MATRIX_REGISTRATION_WORKER=True,
+            ):
+                with self.assertRaises(WorkerError):
+                    run_pass(config, dry_run=False, profiles=profiles)
+                _, processed, _ = run_pass(
+                    config,
+                    dry_run=False,
+                    snapshot={("matrix", "primary"): {}},
+                    factory=lambda *args: adapter,
+                )
+            self.assertEqual(processed, 1)
+            op.refresh_from_db()
+            self.assertEqual(op.status, expected)
         op.refresh_from_db()
         self.assertEqual(op.error_code, "capability_unconfirmed")
         identity = ServiceIdentity.objects.get(user=user, service__slug="matrix")
