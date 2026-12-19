@@ -370,7 +370,8 @@ A separately approved Matrix-only `provision_only` worker must create the
 `@ua_<target UUID hex>:<server>` account and bind `oidc-common-auth` to the
 Auth subject before SSO works. The central password is never forwarded.
 Do not enable the flag without an accepted worker profile, private credentials,
-and a reviewed queue; this change does not unseal production execution.
+and a reviewed queue. Only `matrix-registration-v1` admits initial provisioning;
+see `user_admin/WORKER.md` for the additional process and TLS requirements.
 
 Deploy this capability-producing backend before the matching Dashboard. The new
 Dashboard fails closed if `native_scheduling_enabled` is missing or malformed;

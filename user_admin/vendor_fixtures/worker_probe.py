@@ -230,14 +230,18 @@ def validate_private_metadata(config) -> None:
         os.close(directory)
 
 
-def fixture_profiles(profiles):
-    """Only an explicit fixture DI copy; lifecycle and global gates stay sealed."""
+def check_profile_boundary(profiles):
+    require(all(p.blockers for p in profiles.values()))
     require(
-        all(
-            profile.provisioning_blockers and profile.blockers
-            for profile in profiles.values()
-        )
+        {k for k, p in profiles.items() if not p.provisioning_blockers}
+        == {"matrix-registration-v1"}
     )
+    require(profiles["matrix-registration-v1"].service == "matrix")
+
+
+def fixture_profiles(profiles):
+    """Only the fixture DI copy may admit MinIO; never include Matrix in it."""
+    check_profile_boundary(profiles)
     base = profiles[PROFILE]
     require(base.service == "minio" and bool(base.provisioning_blockers))
     return {PROFILE: replace(base, provisioning_blockers=())}
@@ -697,12 +701,7 @@ def probe(record):
     check_native_controls(record, config, snapshot)
     require(snapshot_state(exclude_user_id=user.pk) == record["before"])
     require(dict(PROFILES) == original_profiles)
-    require(
-        all(
-            profile.provisioning_blockers and profile.blockers
-            for profile in PROFILES.values()
-        )
-    )
+    check_profile_boundary(PROFILES)
     return {
         "ok": True,
         "actual_dedicated_worker_settings": True,

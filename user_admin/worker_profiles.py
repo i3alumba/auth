@@ -1,7 +1,7 @@
 """Versioned, bounded fixture evidence, never a configuration-created capability.
 
-These records do NOT clear browser/OIDC or production activation gates. Runtime
-observations stay unknown/unsupported; a profile never fabricates confirmation.
+Only the dedicated Matrix registration profile admits initial provisioning.
+Runtime observations stay unknown/unsupported until independently confirmed.
 """
 
 from dataclasses import dataclass
@@ -68,6 +68,19 @@ PROFILES = MappingProxyType(
                 "refresh_issuance_without_access_operator_accepted",
             ),
             ("exclusive_new_identity_authority", "no_deactivate_or_logout_all"),
+        ),
+        # Checked CREATE/BIND only: dedicated admin, verified private TLS 8443,
+        # and a separate worker opt-in. The lifecycle gate stays closed.
+        "matrix-registration-v1": AcceptanceProfile(
+            "matrix",
+            "matrix-registration-v1",
+            "1.164.1",
+            "sha256:ba2859095a5e592ba229b55381aceb23fd7152456eed1573143dfaef0ab11b7e",
+            "f05d30f1099c362bb0e0d76851f92a6f1116148ff30d9b03eb507ba7e11b38f7",
+            "fb5a36e9197a4a5a93654e17f8efaf8a",
+            ("registration_create_bind_only",),
+            ("dedicated_registration_admin", "internal_tls_private_ca"),
+            provisioning_blockers=(),
         ),
         "minio-2023-05-18-owned-s3-v1": AcceptanceProfile(
             "minio",

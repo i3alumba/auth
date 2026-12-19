@@ -2,6 +2,7 @@
 
 import base64
 import ssl
+from uuid import uuid5
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -11,7 +12,7 @@ from django.core.validators import validate_email
 from django.db.models import Exists, OuterRef, Q
 
 from .engine import execute
-from .models import Operation
+from .models import AuditEvent, Operation, UserChange, UserControl
 from .native.gitlab import GitlabAdapter, Profile
 from .native.http import NativeHTTP
 from .native.minio import MinioAdapter
@@ -22,7 +23,7 @@ from .native.receipts import (
     policy_history,
 )
 from .native.synapse import SynapseAdapter
-from .worker_config import WorkerError
+from .worker_config import WorkerError, registration_config
 from .worker_profiles import PROFILES
 
 
@@ -155,6 +156,51 @@ def make_adapter(instance, secrets, operation):
     raise WorkerError("service_excluded")
 
 
+def registration_operation(operation):
+    """Only the checked original registration and its deterministic continuation."""
+    target = operation.target
+    control = UserControl.objects.filter(user_id=target.user_id).first()
+    if (
+        control is None
+        or control.service_preferences.get("matrix") is not True
+        or not control.creation_receipt
+        or target.generation != operation.generation
+        or target.generation != 1
+        or target.desired != "enabled"
+        or control.version != operation.base_version + 1
+    ):
+        return False
+    change = UserChange.objects.filter(
+        pk=control.creation_receipt, user_id=target.user_id, action="create"
+    ).first()
+    if change is None or operation.actor_id != change.actor_id:
+        return False
+    creation = Operation.objects.filter(
+        target=target,
+        action="create",
+        idempotency_key=uuid5(change.pk, "matrix"),
+        generation=1,
+        actor_id=change.actor_id,
+        base_version=operation.base_version,
+    ).first()
+    if (
+        creation is None
+        or creation.error_code
+        or creation.status == Operation.Status.HELD
+    ):
+        return False
+    if AuditEvent.objects.filter(operation=creation, event="held").exists():
+        return False
+    if operation.action == Operation.Action.CREATE:
+        return operation.pk == creation.pk and target.creation_operation_id is None
+    return (
+        operation.action == Operation.Action.BIND
+        and operation.idempotency_key == uuid5(creation.pk, "bind")
+        and creation.status == Operation.Status.SUCCEEDED
+        and target.creation_operation_id == creation.pk
+    )
+
+
 def admission(config, profiles=PROFILES):
     """Scope restricts actions; it never clears independent acceptance gates."""
     if config.execution_scope not in {"provision_only", "lifecycle"}:
@@ -166,7 +212,21 @@ def admission(config, profiles=PROFILES):
     ):
         raise WorkerError("worker_execution_disabled")
     for instance in config.instances:
+        if instance.acceptance_profile == "matrix-registration-v1":
+            registration_config(config)
+            if (
+                getattr(settings, "USER_ADMIN_MATRIX_REGISTRATION_WORKER", False)
+                is not True
+            ):
+                raise WorkerError("worker_execution_disabled")
         profile = profiles.get(instance.acceptance_profile)
+        if instance.acceptance_profile == "matrix-registration-v1":
+            original = PROFILES["synapse-1.164.1-lock-v1"]
+            if profile is None or (profile.version, profile.image) != (
+                original.version,
+                original.image,
+            ):
+                raise WorkerError("profile_activation_blocked")
         if (
             profile is None
             or profile.service != instance.service
@@ -213,6 +273,11 @@ def run_pass(
         last = Cursor(operation.created_at, operation.pk)
         instance = instances[(operation.target.service, operation.target.instance)]
         code = "preview_pending"
+        if (
+            instance.acceptance_profile == "matrix-registration-v1"
+            and not registration_operation(operation)
+        ):
+            code = "registration_operation_excluded"
         if instance.service == "gitlab" and operation.action == Operation.Action.CREATE:
             try:
                 gitlab_profile(operation)

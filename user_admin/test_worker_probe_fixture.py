@@ -266,7 +266,11 @@ class WorkerProbeFixtureTests(SimpleTestCase):
         )
         self.assertEqual(PROFILES, original)
         for name in PROFILES:
-            self.assertTrue(PROFILES[name].provisioning_blockers)
+            self.assertTrue(PROFILES[name].blockers)
+            self.assertEqual(
+                bool(PROFILES[name].provisioning_blockers),
+                name != "matrix-registration-v1",
+            )
         with self.assertRaises(RuntimeError):
             probe.fixture_profiles(local)
 

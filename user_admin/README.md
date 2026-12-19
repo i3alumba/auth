@@ -165,7 +165,8 @@ absent; Astra accepted the bounded initial provisioning/browser slice.
 Native outcomes remain PARTIAL/unknown, not upgraded by browser success. Console
 upload, full negative nonce/PKCE/callback coverage and external revocation are not
 claimed. Independent B's first login is not preservation of an old native session.
-All worker acceptance blockers remain sealed; this is not production activation.
+That fixture did not authorize activation. For the separately admitted Matrix
+registration profile, see `WORKER.md`. Historical profiles remain sealed.
 
 ## Exact-version GitLab fixture boundary
 
