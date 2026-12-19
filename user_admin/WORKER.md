@@ -5,10 +5,9 @@ reuses Auth's image, dependencies, database/outbox and reviewed execution engine
 It does not migrate a database, discover/adopt vendor users, clear reservations,
 retry ambiguous writes or manage Jenkins.
 
-**Source preparation only. Execution is currently blocked.** Versioned
+**Only Matrix registration is admitted with dedicated worker opt-in.**
 `worker_profiles.py` records exact-image fixture references and limited tested
-channels. Every profile retains browser/OIDC, deployment-protocol and production
-activation blockers. JSON, CLI flags and environment variables cannot clear
+channels. Historical profiles and all lifecycle actions retain their blockers. JSON, CLI flags and environment variables cannot clear
 those blockers or manufacture confirmed observations. Do not remove gates as an
 operational workaround. Native channel results can remain `partial`/`unknown`;
 MinIO's blocked new-login evidence remains `unsupported`.
@@ -19,7 +18,7 @@ MinIO's blocked new-login evidence remains `unsupported`.
 The only other accepted value is `lifecycle`. A scope restricts actions; it is
 not an execution opt-in or acceptance evidence. Initial provisioning and lifecycle
 have separate source-controlled blockers; clearing one cannot clear the other.
-Both remain blocked pending their respective browser/deployment/activation acceptance.
+The registration profile permits only checked CREATE and its matching BIND.
 
 Provision-only execution permits CREATE and its original deterministic BIND,
 plus initial ENABLE only from that same generation's `native_enable_pending`
@@ -142,7 +141,7 @@ python -B manage.py user_admin_worker --settings=auth.worker_settings \
 
 `--execute` additionally requires exact `auth.worker_settings`, explicit
 `USER_ADMIN_WORKER_ENABLED=1`, and cleared source-controlled acceptance gates.
-**Today it fails before reading private credentials even with that opt-in.** Web
+Only the dedicated Matrix registration profile below is admitted. Web
 settings retain their hard-coded execution-off constant; worker settings disable
 the administration API and expose no HTTP URLs.
 
@@ -243,3 +242,51 @@ profile gates, current GitLab profile reads, receipt wiring, eligibility/fairnes
 stale/unknown reservations, shutdown boundaries, sanitized failures and unchanged
 partial results. Run the complete Auth suite and migration-drift check too;
 PostgreSQL concurrency coverage remains in the core's isolated test suite.
+
+## Matrix registration profile
+
+`matrix-registration-v1` is a separate initial-registration profile. It uses
+Synapse 1.164.1, a dedicated registration administrator and verified private TLS
+on port 8443. Only this profile admits initial provisioning after source review
+and operator approval. Historical profiles and lifecycle blockers are unchanged.
+Web execution remains disabled. No environment variable clears acceptance.
+
+Exact nonsecret schema (existing private-directory/file protections apply):
+
+```json
+{
+  "schema_version": 1,
+  "private_root": "/run/user-admin-private",
+  "execution_scope": "provision_only",
+  "instances": [
+    {
+      "service": "matrix",
+      "instance": "primary",
+      "origin": "https://matrix-registration.public-page.svc:8443",
+      "transport": "https",
+      "acceptance_profile": "matrix-registration-v1",
+      "server_name": "i3alumba.ru",
+      "ca_file": "matrix-private-ca.pem",
+      "credentials": {
+        "token_file": "matrix-registration-admin-token",
+        "registration_secret_file": "matrix-registration-secret"
+      }
+    }
+  ]
+}
+```
+
+Exactly one instance is permitted; CA is mandatory, HTTP and alternate origins
+are refused. Provisioning additionally requires exact `auth.worker_settings`,
+`USER_ADMIN_WORKER_ENABLED=1`, native execution enabled, and
+`USER_ADMIN_MATRIX_REGISTRATION_WORKER=1`. The token must belong to a dedicated
+new Matrix registration administrator, verified during deployment acceptance;
+source configuration alone cannot attest its identity.
+
+Only the original checked registration CREATE and its deterministic BIND are
+admitted: current explicit boolean preference, matching creation receipt/user,
+create action, actor, UUID5 key, original generation and unchanged control
+version are checked. Held intents (including held audit history), later edits,
+ENABLE and BLOCK are excluded without native calls. Passes remain bounded;
+there is no mutation replay or automatic retry of terminal/ambiguous results.
+Tests exercise the admitted profile with synthetic Synapse REST and inject a sealed profile for the refusal case.
