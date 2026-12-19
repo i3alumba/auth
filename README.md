@@ -360,6 +360,18 @@ idempotency key or automatically activate held intents. This is not a worker
 kill switch: previously accepted work needs its own explicit quiescence gate.
 Keep all worker profiles sealed/off during central-only delivery.
 
+`USER_ADMIN_MATRIX_CREATE_ON_REGISTRATION=true` is a separate, default-off
+exception to central-only scheduling. With general scheduling off, only an
+explicit `services.matrix: true` on the original user creation queues a Matrix
+CREATE in the same transaction. Administrator status alone, edits, reactivation
+and replay do not trigger creation. No block or other service is scheduled.
+The `matrix_create_on_registration` capability indicates queuing, not completion.
+A separately approved Matrix-only `provision_only` worker must create the
+`@ua_<target UUID hex>:<server>` account and bind `oidc-common-auth` to the
+Auth subject before SSO works. The central password is never forwarded.
+Do not enable the flag without an accepted worker profile, private credentials,
+and a reviewed queue; this change does not unseal production execution.
+
 Deploy this capability-producing backend before the matching Dashboard. The new
 Dashboard fails closed if `native_scheduling_enabled` is missing or malformed;
 older backends must not be presented as verified central-only mode.

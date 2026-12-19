@@ -196,6 +196,10 @@ CSRF_TRUSTED_ORIGINS = [
 # credentials are separate. Preparing this switch does not authorize activation.
 USER_ADMIN_NATIVE_EXECUTION_ENABLED = False
 # Central-only rollout must not enqueue executable native work without credentials.
+USER_ADMIN_MATRIX_CREATE_ON_REGISTRATION = (
+    os.environ.get("USER_ADMIN_MATRIX_CREATE_ON_REGISTRATION", "false").lower()
+    == "true"
+)
 USER_ADMIN_NATIVE_SCHEDULING_ENABLED = os.environ.get(
     "USER_ADMIN_NATIVE_SCHEDULING_ENABLED", "false"
 ).lower() in {"true", "1", "yes"}

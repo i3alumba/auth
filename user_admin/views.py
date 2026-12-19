@@ -17,6 +17,7 @@ from .service import (
     ChangeError,
     apply_change,
     editable_services,
+    matrix_registration_enabled,
     native_scheduling_enabled,
     row,
 )
@@ -78,7 +79,7 @@ class AdministratorView(APIView):
                     if replayed
                     else (
                         "Central changes saved; native status must be checked separately."
-                        if native_scheduling_enabled()
+                        if native_scheduling_enabled() or matrix_registration_enabled()
                         else "Central changes saved; external provisioning is deferred."
                     )
                 ),
@@ -97,6 +98,7 @@ class CapabilitiesView(AdministratorView):
                 "actor_id": request.user.pk,
                 "enabled": bool(getattr(settings, "USER_ADMIN_API_ENABLED", False)),
                 "native_scheduling_enabled": native_scheduling_enabled(),
+                "matrix_create_on_registration": matrix_registration_enabled(),
                 "native_execution_enabled": bool(
                     getattr(settings, "USER_ADMIN_NATIVE_EXECUTION_ENABLED", False)
                 ),
